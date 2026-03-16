@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Environment — NEVER commit API keys
+.env
+.env.local
+*.env
+financial_copilot_data.json
+
+# Terraform — contains sensitive values
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.backup
+terraform/*.tfvars
+terraform/.terraform.lock.hcl
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# Google credentials — NEVER commit
+*-credentials.json
+service-account*.json
+application_default_credentials.json
+
+# Logs
+*.log
