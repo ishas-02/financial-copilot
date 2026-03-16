@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+google-genai
+google-cloud-firestore
+python-multipart
+pillow>=11.0.0
+aiofiles

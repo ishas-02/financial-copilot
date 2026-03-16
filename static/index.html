@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>💰 Financial Copilot</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg:#0a0a0f; --card:#12121a; --elevated:#1a1a26;
+    --border:#1e1e2e; --border-light:#2a2a3e; --text:#e8e8f0; --muted:#666;
+    --green:#00ff9d; --green-dim:rgba(0,255,157,0.1);
+    --blue:#4d9fff;  --blue-dim:rgba(77,159,255,0.1);
+    --red:#ff6b6b;   --red-dim:rgba(255,107,107,0.1);
+    --yellow:#ffd93d;--yellow-dim:rgba(255,217,61,0.1);
+    --purple:#c084fc;--purple-dim:rgba(192,132,252,0.1);
+  }
+  body { background:var(--bg); color:var(--text); font-family:'Syne',sans-serif; min-height:100vh; -webkit-font-smoothing:antialiased; }
+  ::-webkit-scrollbar { width:4px; } ::-webkit-scrollbar-thumb { background:var(--border-light); border-radius:2px; }
+  @keyframes spin   { to { transform:rotate(360deg); } }
+  @keyframes fadeUp { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes wave   { 0%,100% { transform:scaleY(0.4); } 50% { transform:scaleY(1); } }
+  @keyframes pulse  { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+  .fade-up { animation:fadeUp 0.25s ease forwards; }
+  .spin    { animation:spin 0.8s linear infinite; }
+  .pulse   { animation:pulse 2s ease-in-out infinite; }
+  .wave-bar { animation:wave 1.2s ease-in-out infinite; }
+  .wave-bar:nth-child(2){animation-delay:0.1s}
+  .wave-bar:nth-child(3){animation-delay:0.2s}
+  .wave-bar:nth-child(4){animation-delay:0.3s}
+  .wave-bar:nth-child(5){animation-delay:0.4s}
+</style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback } = React;
+
+// ── Config ────────────────────────────────────────────────────
+const API    = window.location.origin;
+const WS_URL = window.location.origin.replace(/^http/, 'ws');
+const USER   = 'demo_user';
+
+// ── Design tokens ─────────────────────────────────────────────
+const C = {
+  green:'#00ff9d', greenDim:'rgba(0,255,157,0.1)',
+  blue:'#4d9fff',  blueDim:'rgba(77,159,255,0.1)',
+  red:'#ff6b6b',   redDim:'rgba(255,107,107,0.1)',
+  yellow:'#ffd93d',yellowDim:'rgba(255,217,61,0.1)',
+  purple:'#c084fc',purpleDim:'rgba(192,132,252,0.1)',
+};
+
+// ── Shared styles ─────────────────────────────────────────────
+const S = {
+  card:{ background:'#12121a', border:'1px solid #1e1e2e', borderRadius:16, padding:20, marginBottom:16 },
+  label:{ fontSize:11, fontFamily:"'Space Mono',monospace", color:'#666', textTransform:'uppercase', letterSpacing:'1.5px', marginBottom:8, display:'block' },
+  mono:{ fontFamily:"'Space Mono',monospace" },
+  badge:(color)=>({ background:color+'22', border:`1px solid ${color}`, borderRadius:6, padding:'2px 8px', fontSize:11, fontFamily:"'Space Mono',monospace", color }),
+};
+
+function btn(color, outline=false) {
+  return {
+    padding:'10px 18px', borderRadius:10, border: outline ? `1px solid ${color}` : 'none',
+    background: outline ? color+'22' : color,
+    color: outline ? color : (color==='#00ff9d'||color==='#ffd93d') ? '#000' : '#fff',
+    cursor:'pointer', fontFamily:"'Syne',sans-serif", fontWeight:700, fontSize:14,
+    display:'inline-flex', alignItems:'center', gap:8, transition:'opacity 0.15s',
+  };
+}
+
+// ── API helpers ───────────────────────────────────────────────
+const api = {
+  upload: async (file, userId) => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('user_id', userId);
+    const r = await fetch(`${API}/api/upload`, { method:'POST', body:fd });
+    if (!r.ok) { const e = await r.json(); throw new Error(e.detail || 'Upload failed'); }
+    return r.json();
+  },
+  get: async (path) => {
+    const r = await fetch(`${API}${path}`);
+    if (!r.ok) throw new Error('Request failed');
+    return r.json();
+  },
+};
+
+// ─────────────────────────────────────────────────────────────
+// COMPONENTS
+// ─────────────────────────────────────────────────────────────
+
+// ── Sidebar ───────────────────────────────────────────────────
+function Sidebar({ page, setPage }) {
+  const nav = [
+    { id:'upload',    icon:'📷', label:'Upload'    },
+    { id:'agent',     icon:'🎙️', label:'Agent'     },
+    { id:'analytics', icon:'📊', label:'Analytics' },
+    { id:'history',   icon:'📋', label:'History'   },
+  ];
+  return (
+    <nav style={{ width:220, flexShrink:0, background:'#12121a', borderRight:'1px solid #1e1e2e',
+                  padding:'24px 12px', display:'flex', flexDirection:'column', gap:6,
+                  position:'fixed', top:0, left:0, bottom:0 }}>
+      <div style={{ fontWeight:800, fontSize:18, color:C.green, marginBottom:24, paddingLeft:8 }}>
+        💰 Copilot
+      </div>
+      {nav.map(n => (
+        <button key={n.id} onClick={() => setPage(n.id)} style={{
+          display:'flex', alignItems:'center', gap:10, padding:'10px 12px',
+          borderRadius:10, background: page===n.id ? C.greenDim : 'none',
+          border:'none', color: page===n.id ? C.green : '#666',
+          cursor:'pointer', fontFamily:"'Syne',sans-serif", fontWeight:600,
+          fontSize:14, textAlign:'left', width:'100%', transition:'all 0.15s',
+        }}>
+          <span>{n.icon}</span><span>{n.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+// ── Loading overlay ───────────────────────────────────────────
+function LoadingOverlay({ text }) {
+  return (
+    <div style={{ position:'fixed', inset:0, background:'rgba(10,10,15,0.85)',
+                  display:'flex', flexDirection:'column', alignItems:'center',
+                  justifyContent:'center', gap:16, zIndex:100 }}>
+      <div className="spin" style={{ width:48, height:48, borderRadius:'50%',
+                                      border:'3px solid #1e1e2e', borderTopColor:C.green }} />
+      <p style={{ ...S.mono, fontSize:13, color:'#e8e8f0' }}>{text}</p>
+    </div>
+  );
+}
+
+// ── Upload page ───────────────────────────────────────────────
+function UploadPage({ onSuccess }) {
+  const [dragging, setDragging] = useState(false);
+  const [loading,  setLoading]  = useState(false);
+  const [result,   setResult]   = useState(null);
+  const [error,    setError]    = useState('');
+  const fileRef   = useRef();
+  const cameraRef = useRef();
+
+  const processFile = useCallback(async (file) => {
+    setError(''); setLoading(true);
+    try {
+      const data = await api.upload(file, USER);
+      setResult(data);
+      onSuccess(data);
+    } catch(e) { setError(e.message); }
+    finally { setLoading(false); }
+  }, [onSuccess]);
+
+  if (loading) return <LoadingOverlay text="Analyzing receipt with Gemini Vision..." />;
+
+  if (result) return (
+    <div className="fade-up">
+      <h1 style={{ fontSize:26, fontWeight:800, marginBottom:6 }}>Receipt Processed ✅</h1>
+      <p style={{ ...S.mono, fontSize:12, color:'#666', marginBottom:20 }}>
+        {result.message}
+      </p>
+
+      {/* Summary card */}
+      <div style={S.card}>
+        <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', marginBottom:14 }}>
+          <div>
+            <div style={{ fontWeight:800, fontSize:20 }}>{result.store_name || 'Unknown Store'}</div>
+            <div style={{ ...S.mono, fontSize:12, color:'#666' }}>{result.purchase_date}</div>
+          </div>
+          <div style={{ textAlign:'right' }}>
+            <div style={{ fontWeight:800, fontSize:24, color:C.green }}>${(result.total_amount||0).toFixed(2)}</div>
+            <div style={{ ...S.mono, fontSize:11, color:'#666' }}>{result.items.length} items</div>
+          </div>
+        </div>
+        {result.items.slice(0,8).map((item,i) => (
+          <div key={i} style={{ display:'flex', justifyContent:'space-between', padding:'7px 0',
+                                borderBottom:'1px solid #1e1e2e', fontSize:14 }}>
+            <div style={{ display:'flex', alignItems:'center', gap:8 }}>
+              {item.name}
+              <span style={S.badge('#666')}>{item.category}</span>
+            </div>
+            <span style={S.mono}>${Number(item.price).toFixed(2)}</span>
+          </div>
+        ))}
+        {result.items.length > 8 && (
+          <p style={{ ...S.mono, fontSize:11, color:'#666', textAlign:'center', paddingTop:8 }}>
+            +{result.items.length-8} more items
+          </p>
+        )}
+      </div>
+
+      {/* Anomaly alerts */}
+      {result.anomalies.length > 0 && (
+        <div style={{ marginBottom:16 }}>
+          {result.anomalies.map((a,i) => (
+            <div key={i} style={{ ...S.card, marginBottom:8,
+              background: a.is_spike ? C.redDim : C.greenDim,
+              border:`1px solid ${a.is_spike ? C.red : C.green}`,
+              display:'flex', alignItems:'flex-start', gap:12 }}>
+              <span style={{ fontSize:20 }}>{a.is_spike ? '📈' : '🎉'}</span>
+              <div>
+                <div style={{ fontWeight:700, marginBottom:2 }}>{a.item_name}</div>
+                <div style={{ ...S.mono, fontSize:12, color:'#aaa' }}>{a.description}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <button style={{ ...btn(C.green), width:'100%', justifyContent:'center', padding:16, fontSize:16 }}
+              onClick={() => onSuccess(result, true)}>
+        🎙️ Talk to Your Copilot
+      </button>
+      <button style={{ ...btn('#666', true), width:'100%', justifyContent:'center', marginTop:8 }}
+              onClick={() => { setResult(null); setError(''); }}>
+        Scan Another Receipt
+      </button>
+    </div>
+  );
+
+  return (
+    <div className="fade-up">
+      <h1 style={{ fontSize:26, fontWeight:800, marginBottom:6 }}>Scan a Receipt</h1>
+      <p style={{ ...S.mono, fontSize:12, color:'#666', marginBottom:24 }}>
+        Upload or photograph your grocery receipt — Gemini Vision handles the rest.
+      </p>
+
+      {/* Drop zone */}
+      <div onDrop={e=>{ e.preventDefault(); setDragging(false); processFile(e.dataTransfer.files[0]); }}
+           onDragOver={e=>{ e.preventDefault(); setDragging(true); }}
+           onDragLeave={()=>setDragging(false)}
+           onClick={()=>fileRef.current.click()}
+           style={{ border:`2px dashed ${dragging ? C.green : '#2a2a3e'}`,
+                    background: dragging ? C.greenDim : '#12121a',
+                    borderRadius:16, padding:'48px 24px', textAlign:'center',
+                    cursor:'pointer', transition:'all 0.2s', marginBottom:12 }}>
+        <div style={{ width:64, height:64, borderRadius:20, background:C.greenDim,
+                      display:'flex', alignItems:'center', justifyContent:'center',
+                      margin:'0 auto 16px', fontSize:28 }}>📄</div>
+        <div style={{ fontWeight:700, fontSize:18, marginBottom:6 }}>Drop your receipt here</div>
+        <div style={{ ...S.mono, fontSize:12, color:'#666' }}>or click to browse · JPG, PNG, PDF</div>
+      </div>
+
+      <div style={{ display:'flex', gap:10 }}>
+        <button style={{ ...btn(C.blue, true), flex:1, justifyContent:'center' }}
+                onClick={()=>cameraRef.current.click()}>📷 Take Photo</button>
+        <button style={{ ...btn('#666', true), flex:1, justifyContent:'center' }}
+                onClick={()=>fileRef.current.click()}>📁 Choose File</button>
+      </div>
+
+      <input ref={fileRef} type="file" accept="image/*,application/pdf" style={{ display:'none' }}
+             onChange={e=>e.target.files[0]&&processFile(e.target.files[0])} />
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" style={{ display:'none' }}
+             onChange={e=>e.target.files[0]&&processFile(e.target.files[0])} />
+
+      {error && (
+        <div style={{ marginTop:12, padding:12, borderRadius:10,
+                      background:C.redDim, border:`1px solid ${C.red}`,
+                      ...S.mono, fontSize:13, color:C.red }}>
+          ⚠️ {error} — Make sure backend.py is running!
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Agent page ────────────────────────────────────────────────
+function AgentPage({ receiptData, goToUpload }) {
+  const [status,     setStatus]     = useState('idle');
+  const [transcript, setTranscript] = useState([]);
+  const [textInput,  setTextInput]  = useState('');
+  const [recording,  setRecording]  = useState(false);
+  const wsRef        = useRef(null);
+  const mediaRef     = useRef(null);
+  const chatEndRef   = useRef(null);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior:'smooth' });
+  }, [transcript]);
+
+  const addMsg = (speaker, text) => setTranscript(prev => [...prev, { id:Date.now(), speaker, text }]);
+
+  const startSession = useCallback(() => {
+    if (!receiptData) return;
+    setStatus('connecting');
+    setTranscript([]);
+
+    const ws = new WebSocket(`${WS_URL}/ws/agent/${receiptData.receipt_id}?user_id=${USER}`);
+    wsRef.current = ws;
+
+    ws.onopen  = () => setStatus('connected');
+    ws.onclose = () => setStatus('idle');
+    ws.onerror = () => setStatus('error');
+    ws.onmessage = e => {
+      const msg = JSON.parse(e.data);
+      if (msg.type === 'ready')    setStatus('listening');
+      if (msg.type === 'response') { addMsg('agent', msg.content); setStatus('listening'); }
+      if (msg.type === 'error')    addMsg('agent', '⚠️ ' + msg.content);
+      if (msg.transcript)          setTranscript(p => p.map((m,i) => i===p.length-1&&m.speaker==='user' ? {...m, text:msg.transcript} : m));
+    };
+  }, [receiptData]);
+
+  const endSession = () => {
+    wsRef.current?.send(JSON.stringify({type:'end'}));
+    wsRef.current?.close();
+    setStatus('idle');
+  };
+
+  const sendText = () => {
+    if (!textInput.trim() || !wsRef.current || wsRef.current.readyState !== 1) return;
+    addMsg('user', textInput);
+    wsRef.current.send(JSON.stringify({type:'text', content:textInput}));
+    setTextInput('');
+  };
+
+  const toggleMic = async () => {
+    if (recording) {
+      mediaRef.current?.stop();
+      setRecording(false);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio:true});
+      const chunks = [];
+      const mr = new MediaRecorder(stream);
+      mediaRef.current = mr;
+      mr.ondataavailable = e => chunks.push(e.data);
+      mr.onstop = async () => {
+        const blob = new Blob(chunks, {type:'audio/webm'});
+        const reader = new FileReader();
+        reader.onload = () => {
+          const b64 = reader.result.split(',')[1];
+          addMsg('user', '🎤 (transcribing...)');
+          wsRef.current?.send(JSON.stringify({type:'audio', data:b64}));
+        };
+        reader.readAsDataURL(blob);
+        stream.getTracks().forEach(t=>t.stop());
+      };
+      mr.start();
+      setRecording(true);
+    } catch(e) { alert('Microphone access denied!'); }
+  };
+
+  const statusColor = { idle:'#666', connecting:C.yellow, connected:C.blue,
+                         listening:C.green, error:C.red }[status] || '#666';
+  const statusLabel = { idle:'Ready to start', connecting:'Connecting...', connected:'Connected',
+                         listening:'Listening...', error:'Error' }[status] || status;
+
+  if (!receiptData) return (
+    <div className="fade-up" style={{ textAlign:'center', padding:'60px 20px' }}>
+      <div style={{ fontSize:48, marginBottom:16 }}>🎙️</div>
+      <div style={{ fontWeight:700, fontSize:18, marginBottom:8 }}>Upload a receipt first</div>
+      <div style={{ ...S.mono, fontSize:13, color:'#666', marginBottom:20 }}>
+        The agent needs your latest receipt to give personalized insights
+      </div>
+      <button style={btn(C.green)} onClick={goToUpload}>Go to Upload →</button>
+    </div>
+  );
+
+  return (
+    <div className="fade-up">
+      <h1 style={{ fontSize:26, fontWeight:800, marginBottom:20 }}>Voice Copilot</h1>
+
+      {/* Receipt context bar */}
+      <div style={{ ...S.card, padding:'14px 16px', display:'flex', alignItems:'center',
+                    gap:12, flexWrap:'wrap', marginBottom:12 }}>
+        <div>
+          <div style={{ fontWeight:700 }}>{receiptData.store_name || 'Receipt'}</div>
+          <div style={{ ...S.mono, fontSize:11, color:'#666' }}>
+            {receiptData.items?.length} items · ${(receiptData.total_amount||0).toFixed(2)}
+          </div>
+        </div>
+        {receiptData.anomalies?.length > 0
+          ? <span style={S.badge(C.yellow)}>⚠️ {receiptData.anomalies.length} price alert(s)</span>
+          : <span style={S.badge(C.green)}>✅ Prices look normal</span>
+        }
+      </div>
+
+      {/* Status bar */}
+      <div style={{ ...S.card, padding:'16px 20px' }}>
+        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:12 }}>
+          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+            <div style={{ width:10, height:10, borderRadius:'50%', background:statusColor }}
+                 className={status==='listening' ? 'pulse' : ''} />
+            <span style={{ ...S.mono, fontSize:12, color:'#888', textTransform:'uppercase', letterSpacing:1 }}>
+              {statusLabel}
+            </span>
+          </div>
+          {(status==='listening'||status==='connected') && (
+            <div style={{ display:'flex', alignItems:'center', gap:3, height:32 }}>
+              {[60,80,100,80,50].map((h,i)=>(
+                <div key={i} className="wave-bar" style={{ width:4, borderRadius:2,
+                  background:statusColor, height:`${h}%` }} />
+              ))}
+            </div>
+          )}
+          <div style={{ display:'flex', gap:8 }}>
+            {status==='idle'||status==='error' ? (
+              <button style={btn(C.green)} onClick={startSession}>🎙️ Start Session</button>
+            ) : (
+              <button style={btn(C.red, true)} onClick={endSession}>⏹ End</button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Chat window */}
+      {transcript.length > 0 && (
+        <div style={{ background:'#1a1a26', borderRadius:12, padding:16,
+                      maxHeight:320, overflowY:'auto', marginBottom:12 }}>
+          {transcript.map(msg => (
+            <div key={msg.id} className="fade-up"
+                 style={{ marginBottom:12, display:'flex', gap:10,
+                          flexDirection: msg.speaker==='user' ? 'row-reverse' : 'row' }}>
+              <div>
+                <div style={{ ...S.mono, fontSize:10, fontWeight:700, marginBottom:4,
+                              color: msg.speaker==='agent' ? C.green : C.blue,
+                              textAlign: msg.speaker==='user' ? 'right' : 'left' }}>
+                  {msg.speaker==='agent' ? 'Copilot' : 'You'}
+                </div>
+                <div style={{
+                  maxWidth:'78%', padding:'10px 14px', fontSize:14, lineHeight:1.5,
+                  background: msg.speaker==='agent' ? C.greenDim : C.blueDim,
+                  border:`1px solid ${msg.speaker==='agent' ? C.green : C.blue}`,
+                  borderRadius: msg.speaker==='agent' ? '4px 14px 14px 14px' : '14px 4px 14px 14px',
+                }}>
+                  {msg.text}
+                </div>
+              </div>
+            </div>
+          ))}
+          <div ref={chatEndRef} />
+        </div>
+      )}
+
+      {/* Input row */}
+      {(status==='listening'||status==='connected') && (
+        <div style={{ display:'flex', gap:8 }}>
+          <input value={textInput} onChange={e=>setTextInput(e.target.value)}
+                 onKeyDown={e=>e.key==='Enter'&&sendText()}
+                 placeholder="Type a message or use the mic..."
+                 style={{ flex:1, padding:'12px 16px', borderRadius:10,
+                          background:'#1a1a26', border:'1px solid #2a2a3e',
+                          color:'#e8e8f0', fontFamily:"'Syne',sans-serif", fontSize:14,
+                          outline:'none' }} />
+          <button style={btn(C.blue, true)} onClick={sendText}>Send</button>
+          <button style={{ ...btn(recording ? C.red : '#666', true),
+                           background: recording ? C.redDim : '' }}
+                  onClick={toggleMic}>
+            {recording ? '⏹' : '🎤'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Analytics page ────────────────────────────────────────────
+function AnalyticsPage() {
+  const [summary, setSummary] = useState(null);
+  const [items,   setItems]   = useState([]);
+  const [days,    setDays]    = useState(30);
+  const chartRef  = useRef(null);
+  const chartInst = useRef(null);
+
+  useEffect(() => {
+    Promise.all([
+      api.get(`/api/analytics/summary?user_id=${USER}&days=${days}`),
+      api.get(`/api/analytics/items?user_id=${USER}`),
+    ]).then(([s, i]) => { setSummary(s); setItems(i.items||[]); })
+      .catch(console.error);
+  }, [days]);
+
+  useEffect(() => {
+    if (!summary || !chartRef.current) return;
+    if (chartInst.current) chartInst.current.destroy();
+    const cats = summary.categories || [];
+    const colors = [C.green,C.blue,C.yellow,C.purple,C.red,'#fb923c'];
+    chartInst.current = new Chart(chartRef.current, {
+      type:'bar',
+      data:{
+        labels: cats.map(c=>c.category),
+        datasets:[{ data:cats.map(c=>c.total),
+          backgroundColor: cats.map((_,i)=>colors[i%colors.length]+'cc'),
+          borderColor:      cats.map((_,i)=>colors[i%colors.length]),
+          borderWidth:1, borderRadius:6 }]
+      },
+      options:{ responsive:true, plugins:{ legend:{display:false},
+        tooltip:{ callbacks:{ label:c=>`$${c.raw.toFixed(2)} (${cats[c.dataIndex]?.percentage}%)` }}},
+        scales:{
+          x:{ grid:{color:'#1e1e2e'}, ticks:{color:'#888', font:{family:'Space Mono'}} },
+          y:{ grid:{color:'#1e1e2e'}, ticks:{color:'#888', font:{family:'Space Mono'}, callback:v=>`$${v}`} }
+        }
+      }
+    });
+  }, [summary]);
+
+  return (
+    <div className="fade-up">
+      <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:24, flexWrap:'wrap', gap:12 }}>
+        <h1 style={{ fontSize:26, fontWeight:800 }}>Analytics</h1>
+        <div style={{ display:'flex', gap:6 }}>
+          {[7,30,90].map(d=>(
+            <button key={d} onClick={()=>setDays(d)} style={{
+              padding:'6px 14px', borderRadius:20, cursor:'pointer',
+              ...S.mono, fontSize:12, fontWeight:700,
+              background: days===d ? C.green : '#1a1a26',
+              border: days===d ? 'none' : '1px solid #2a2a3e',
+              color: days===d ? '#000' : '#888',
+            }}>{d}d</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Stats row */}
+      {summary && (
+        <div style={{ display:'grid', gridTemplateColumns:'repeat(3,1fr)', gap:12, marginBottom:16 }}>
+          {[
+            { label:'Total Spent', value:`$${summary.total_spend.toFixed(2)}`, color:C.green },
+            { label:'Trips',       value:summary.trip_count,                   color:C.blue  },
+            { label:'Avg/Trip',    value:`$${summary.avg_per_trip.toFixed(2)}`, color:C.yellow},
+          ].map(s=>(
+            <div key={s.label} style={S.card}>
+              <span style={S.label}>{s.label}</span>
+              <div style={{ fontSize:26, fontWeight:800, color:s.color }}>{s.value}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Chart */}
+      <div style={S.card}>
+        <span style={S.label}>Spending by Category</span>
+        <canvas ref={chartRef} height={200} />
+      </div>
+
+      {/* Items table */}
+      <div style={S.card}>
+        <span style={S.label}>Every Item You've Bought</span>
+        <div style={{ overflowX:'auto' }}>
+          <table style={{ width:'100%', borderCollapse:'collapse', fontSize:13 }}>
+            <thead>
+              <tr>
+                {['Item','Category','Times','Avg Price','Total Spent','Last Bought'].map(h=>(
+                  <th key={h} style={{ padding:'8px 12px', textAlign:'left', ...S.mono,
+                                       fontSize:10, color:'#666', textTransform:'uppercase',
+                                       letterSpacing:1, borderBottom:'1px solid #1e1e2e', fontWeight:400 }}>
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {items.length===0 ? (
+                <tr><td colSpan={6} style={{ padding:30, textAlign:'center', ...S.mono, fontSize:12, color:'#666' }}>
+                  No items yet — upload a receipt!
+                </td></tr>
+              ) : items.map((item,i)=>(
+                <tr key={i}>
+                  <td style={{ padding:'9px 12px', fontWeight:700 }}>{item.name}</td>
+                  <td style={{ padding:'9px 12px' }}><span style={S.badge('#666')}>{item.category}</span></td>
+                  <td style={{ padding:'9px 12px', ...S.mono }}>{item.purchase_count}×</td>
+                  <td style={{ padding:'9px 12px', ...S.mono, color:C.green }}>${item.avg_price.toFixed(2)}</td>
+                  <td style={{ padding:'9px 12px', ...S.mono }}>${item.total_spent.toFixed(2)}</td>
+                  <td style={{ padding:'9px 12px', ...S.mono, color:'#666' }}>{item.last_purchase||'—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── History page ──────────────────────────────────────────────
+function HistoryPage() {
+  const [receipts, setReceipts] = useState([]);
+  const [grocery,  setGrocery]  = useState({ items_due:[], all_cycles:[] });
+
+  useEffect(() => {
+    api.get(`/api/receipts?user_id=${USER}`).then(setReceipts).catch(console.error);
+    api.get(`/api/analytics/grocery-list?user_id=${USER}`).then(setGrocery).catch(console.error);
+  }, []);
+
+  return (
+    <div className="fade-up">
+      <h1 style={{ fontSize:26, fontWeight:800, marginBottom:24 }}>History</h1>
+
+      {/* Predictive grocery list */}
+      <div style={S.card}>
+        <span style={S.label}>🛒 Predictive Grocery List</span>
+        {grocery.items_due.length===0 ? (
+          <div style={{ ...S.mono, fontSize:12, color:'#666', padding:'12px 0' }}>
+            Upload 3+ receipts with the same items to see predictions
+          </div>
+        ) : grocery.items_due.map((item,i)=>{
+          const color = item.is_overdue ? C.red : item.days_until_next<=0 ? C.yellow : C.green;
+          const label = item.is_overdue ? `${Math.abs(item.days_until_next)}d overdue`
+                      : item.days_until_next===0 ? 'Due today'
+                      : `In ${item.days_until_next}d`;
+          return (
+            <div key={i} style={{ display:'flex', alignItems:'center', gap:12,
+                                  padding:'10px 0', borderBottom:'1px solid #1e1e2e' }}>
+              <div style={{ width:20, height:20, borderRadius:6, border:`2px solid ${color}`, flexShrink:0 }} />
+              <div style={{ flex:1 }}>
+                <div style={{ fontWeight:700, fontSize:14 }}>{item.item_name}</div>
+                <div style={{ ...S.mono, fontSize:11, color:'#666', marginTop:2 }}>
+                  Every ~{Math.round(item.avg_days)}d · avg ${item.avg_price.toFixed(2)}
+                </div>
+              </div>
+              <span style={{ ...S.badge(color), whiteSpace:'nowrap' }}>{label}</span>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* All receipts */}
+      <div style={S.card}>
+        <span style={S.label}>All Receipts</span>
+        {receipts.length===0 ? (
+          <div style={{ ...S.mono, fontSize:12, color:'#666', padding:'12px 0' }}>No receipts yet</div>
+        ) : receipts.map((r,i)=>(
+          <div key={i} style={{ display:'flex', justifyContent:'space-between', alignItems:'center',
+                                padding:'10px 0', borderBottom:'1px solid #1e1e2e' }}>
+            <div>
+              <div style={{ fontWeight:700 }}>{r.store_name||'Unknown Store'}</div>
+              <div style={{ ...S.mono, fontSize:11, color:'#666' }}>
+                {r.purchase_date} · {r.item_count} items
+              </div>
+            </div>
+            <div style={{ ...S.mono, fontWeight:700, color:C.green }}>
+              ${(r.total_amount||0).toFixed(2)}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ── App root ──────────────────────────────────────────────────
+function App() {
+  const [page,        setPage]        = useState('upload');
+  const [receiptData, setReceiptData] = useState(null);
+
+  const handleUploadSuccess = (data, goToAgent=false) => {
+    setReceiptData(data);
+    if (goToAgent) setPage('agent');
+  };
+
+  return (
+    <div style={{ display:'flex', minHeight:'100vh' }}>
+      <Sidebar page={page} setPage={setPage} />
+      <main style={{ marginLeft:220, padding:32, maxWidth:900, flex:1, width:'100%' }}>
+        {page==='upload'    && <UploadPage    onSuccess={handleUploadSuccess} />}
+        {page==='agent'     && <AgentPage     receiptData={receiptData} goToUpload={()=>setPage('upload')} />}
+        {page==='analytics' && <AnalyticsPage />}
+        {page==='history'   && <HistoryPage   />}
+      </main>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
