@@ -165,7 +165,7 @@ The script automatically:
 - Builds and deploys to Cloud Run
 - Prints your live URL
 
-### Deploy with Terraform (IaC — bonus points)
+### Deploy with Terraform
 
 ```bash
 export GEMINI_API_KEY=your_key_here
@@ -245,4 +245,4 @@ The agent never hallucinates. Every response is grounded in your real purchase d
 
 ---
 
-## 👩‍💻 Built for the Gemini Live Agent Challenge
+## 👩‍💻 Built by Isha Nitin Shetye for the Gemini Live Agent Challenge
